@@ -14,7 +14,7 @@ class ClimaApp extends StatelessWidget {
     return MaterialApp(
       title: 'Clima App',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color.fromARGB(255, 33, 166, 243)),
         useMaterial3: true,
       ),
       home: const HomePage(), // Pantalla Inicial
@@ -32,12 +32,66 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final TextEditingController _cityCtrl = TextEditingController(text: 'Ciudad de México');
-  // ⚠️ API Key de OpenWeatherMap (reemplazar con tu propia clave)
-  static const String _apiKey = 'a59975bd48a4d243cba7e1a405ee216b';
+
+  // Lista de 10 ciudades 
+  final List<String> _ciudades = [
+    "Bangkok",
+    "Londres",
+    "París",
+    "Dubái",
+    "Singapur",
+    "Kuala Lumpur",
+    "Nueva York",
+    "Estambul",
+    "Roma",
+    "Hong Kong",
+  ];
+
+  static const String _apiKey = 'eee1a33af8e60c44940ca4f0a46627f0';
 
   bool _loading = false;
   String? _error;
-  Map<String, dynamic>? _data;
+  List<Map<String, dynamic>?> _datosCiudades = [];
+
+  // Busca el clima de todas las ciudades extras
+  Future<void> _buscarClimaCiudades() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _datosCiudades = List.filled(_ciudades.length, null);
+    });
+
+    try {
+      final results = await Future.wait(_ciudades.map((city) async {
+        final uri = Uri.https(
+          'api.openweathermap.org',
+          '/data/2.5/weather',
+          {
+            'q': city,
+            'appid': _apiKey,
+            'units': 'metric',
+            'lang': 'es',
+          },
+        );
+        final resp = await http.get(uri);
+        if (resp.statusCode == 200) {
+          return jsonDecode(resp.body) as Map<String, dynamic>;
+        } else {
+          return null;
+        }
+      }));
+
+      setState(() {
+        _datosCiudades = results;
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = 'Error de red: $e';
+        _loading = false;
+      });
+    }
+  }
 
   // Función que busca el clima llamando a la API
   Future<void> _buscarClima() async {
@@ -68,7 +122,7 @@ class _HomePageState extends State<HomePage> {
       if (resp.statusCode == 200) {
         final json = jsonDecode(resp.body) as Map<String, dynamic>;
         setState(() {
-          _data = json;
+          _datosCiudades = [json];
           _loading = false;
         });
       } else {
@@ -80,52 +134,25 @@ class _HomePageState extends State<HomePage> {
         setState(() {
           _error = 'No se pudo obtener el clima: $msg';
           _loading = false;
-          _data = null;
+          _datosCiudades = [];
         });
       }
     } catch (e) {
       setState(() {
         _error = 'Error de red: $e'; // Ej. sin Internet
         _loading = false;
-        _data = null;
+        _datosCiudades = [];
       });
     } finally {}
   }
 
   @override
   Widget build(BuildContext context) {
-    final hasData = _data != null;
-
-    String? nombreCiudad;
-    String? pais;
-    String? descripcion;
-    String? icono;
-    num? temp;
-    num? tempMin;
-    num? tempMax;
-    num? sensacion;
-    num? humedad;
-
-    if (hasData) {
-      final d = _data!;
-      nombreCiudad = d['name'];
-      pais = (d['sys']?['country'])?.toString();
-      final weather = (d['weather'] as List?)?.cast<Map<String, dynamic>>();
-      if (weather != null && weather.isNotEmpty) {
-        descripcion = weather.first['description']?.toString();
-        icono = weather.first['icon']?.toString(); // Código del icono(ej. 10d)
-      }
-      final main = d['main'] as Map<String, dynamic>?;
-      temp = main?['temp'];
-      tempMin = main?['temp_min'];
-      tempMax = main?['temp_max'];
-      sensacion = main?['feels_like'];
-      humedad = main?['humidity'];
-    }
+    final hasData = _datosCiudades.isNotEmpty && _datosCiudades.any((d) => d != null);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('App del Clima'),
+        title: const Text('App del Clima - Angelica Zúñiga García'),
         centerTitle: true,
       ),
       body: SafeArea(
@@ -133,7 +160,7 @@ class _HomePageState extends State<HomePage> {
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
-              // Input de ciudad + botón Buscar
+              // Botón para buscar clima de ciudades predefinidas
               Row(
                 children: [
                   Expanded(
@@ -154,7 +181,13 @@ class _HomePageState extends State<HomePage> {
                     onPressed: _loading ? null : _buscarClima,
                     icon: const Icon(Icons.search),
                     label: const Text('Buscar'),
-                  )
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton.icon(
+                    onPressed: _loading ? null : _buscarClimaCiudades,
+                    icon: const Icon(Icons.list),
+                    label: const Text('Diez ciudades'),
+                  ),
                 ],
               ),
               const SizedBox(height: 16),
@@ -177,23 +210,55 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
               const SizedBox(height: 16),
-              // Muestra clima si hay datos, o un mensaje por defecto
+
+              // Lista de climas de ciudades predefinidas
               if (hasData)
-                _ClimaCard(
-                  ciudad: nombreCiudad ?? '',
-                  pais: pais ?? '',
-                  descripcion: descripcion ?? '',
-                  iconCode: icono,
-                  temp: temp?.toDouble(),
-                  tempMin: tempMin?.toDouble(),
-                  tempMax: tempMax?.toDouble(),
-                  sensacion: sensacion?.toDouble(),
-                  humedad: humedad?.toInt(),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: _ciudades.length,
+                    itemBuilder: (context, i) {
+                      final data = _datosCiudades[i];
+                      if (data == null) {
+                        return ListTile(
+                          title: Text(_ciudades[i]),
+                          subtitle: const Text('No se pudo obtener el clima'),
+                          leading: const Icon(Icons.error, color: Colors.red),
+                        );
+                      }
+                      final nombreCiudad = data['name'] ?? _ciudades[i];
+                      final pais = (data['sys']?['country'])?.toString() ?? '';
+                      final weather = (data['weather'] as List?)?.cast<Map<String, dynamic>>();
+                      final descripcion = (weather != null && weather.isNotEmpty)
+                          ? weather.first['description']?.toString() ?? ''
+                          : '';
+                      final icono = (weather != null && weather.isNotEmpty)
+                          ? weather.first['icon']?.toString()
+                          : null;
+                      final main = data['main'] as Map<String, dynamic>?;
+                      final temp = main?['temp']?.toDouble();
+                      final tempMin = main?['temp_min']?.toDouble();
+                      final tempMax = main?['temp_max']?.toDouble();
+                      final sensacion = main?['feels_like']?.toDouble();
+                      final humedad = main?['humidity']?.toInt();
+
+                      return _ClimaCard(
+                        ciudad: nombreCiudad,
+                        pais: pais,
+                        descripcion: descripcion,
+                        iconCode: icono,
+                        temp: temp,
+                        tempMin: tempMin,
+                        tempMax: tempMax,
+                        sensacion: sensacion,
+                        humedad: humedad,
+                      );
+                    },
+                  ),
                 )
               else
                 const Expanded(
                   child: Center(
-                    child: Text('Busca una ciudad para ver su clima'),
+                    child: Text('Busca una ciudad o consulta las 10 ciudades más visitadas'),
                   ),
                 ),
             ],
